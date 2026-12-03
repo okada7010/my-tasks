@@ -8,6 +8,7 @@ import {
   filterTasks,
   formatDate,
   formatRange,
+  isOp,
   localDateString,
   parseTasksFile,
   sortTasks,
@@ -216,5 +217,28 @@ describe('parseTasksFile', () => {
     ['null', null],
   ])('%s は null', (_n, v) => {
     expect(parseTasksFile(v)).toBeNull();
+  });
+});
+
+describe('isOp', () => {
+  const t = mk();
+  const at = '2026-12-04T00:00:00Z';
+  it('正しい操作は true', () => {
+    expect(isOp({ type: 'add', task: t })).toBe(true);
+    expect(isOp({ type: 'delete', id: 'a' })).toBe(true);
+    expect(isOp({ type: 'patch', id: 'a', patch: { done: true, doneAt: at, checks: { trip: true } }, at, by: 'B' })).toBe(true);
+  });
+  it.each([
+    ['add の task 欠け', { type: 'add' }],
+    ['add の task 不正', { type: 'add', task: { ...t, priority: 'x' } }],
+    ['delete の id 欠け', { type: 'delete' }],
+    ['patch の id 欠け', { type: 'patch', patch: {}, at, by: 'B' }],
+    ['patch の値が不正', { type: 'patch', id: 'a', patch: { title: 1 }, at, by: 'B' }],
+    ['patch の未知の項目', { type: 'patch', id: 'a', patch: { evil: 1 }, at, by: 'B' }],
+    ['checks の未知のキー', { type: 'patch', id: 'a', patch: { checks: { x: true } }, at, by: 'B' }],
+    ['patch で件名を空に', { type: 'patch', id: 'a', patch: { title: '' }, at, by: 'B' }],
+    ['未知の type', { type: 'replace' }],
+  ])('%s は false', (_n, v) => {
+    expect(isOp(v)).toBe(false);
   });
 });

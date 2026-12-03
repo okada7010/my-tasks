@@ -192,7 +192,7 @@ export function formatRange(t: Pick<Task, 'start' | 'end'>): string {
 const isDate = (v: unknown) => v === null || (typeof v === 'string' && YMD.test(v));
 const isStr = (v: unknown) => typeof v === 'string';
 
-function isTask(x: unknown): x is Task {
+export function isTask(x: unknown): x is Task {
   if (typeof x !== 'object' || x === null) return false;
   const t = x as Record<string, unknown>;
   const c = t.checks as Record<string, unknown> | null;
@@ -225,4 +225,38 @@ export function parseTasksFile(value: unknown): TasksFile | null {
 
 export function emptyTasksFile(): TasksFile {
   return { app: 'my-tasks', version: 2, tasks: [] };
+}
+
+const PATCH_SAMPLE: Task = {
+  id: 'x',
+  title: 'x',
+  start: null,
+  end: null,
+  content: '',
+  priority: 'medium',
+  assigneeId: null,
+  checks: { trip: false, docMake: false, docSubmit: false, holidayWork: false },
+  done: false,
+  doneAt: null,
+  createdAt: '',
+  updatedAt: '',
+  updatedBy: '',
+};
+const PATCH_KEYS = new Set(['title', 'start', 'end', 'content', 'priority', 'assigneeId', 'done', 'doneAt', 'checks']);
+
+/** 端末に残っていた操作の形を確かめる（壊れた操作で共有データを壊さないため） */
+export function isOp(x: unknown): x is Op {
+  if (typeof x !== 'object' || x === null) return false;
+  const o = x as Record<string, unknown>;
+  if (o.type === 'add') return isTask(o.task);
+  if (o.type === 'delete') return typeof o.id === 'string';
+  if (o.type !== 'patch' || typeof o.id !== 'string' || typeof o.at !== 'string' || typeof o.by !== 'string') return false;
+  const p = o.patch;
+  if (typeof p !== 'object' || p === null || Array.isArray(p)) return false;
+  if (!Object.keys(p).every((k) => PATCH_KEYS.has(k))) return false;
+  const c = (p as Record<string, unknown>).checks;
+  if (c !== undefined && (typeof c !== 'object' || c === null || !Object.entries(c).every(([k, v]) => (CHECK_KEYS as string[]).includes(k) && typeof v === 'boolean'))) return false;
+  // 見本のタスクに当ててみて、正しいタスクのままか確かめる
+  const [applied] = applyOps([PATCH_SAMPLE], [{ type: 'patch', id: 'x', patch: p as Patch, at: o.at, by: o.by }]);
+  return isTask(applied);
 }

@@ -70,16 +70,25 @@ function SharedTasks({ reg }: { reg: Registration }) {
   const [store, setStore] = useState<TaskStore | null>(null);
 
   useEffect(() => {
-    const s = new TaskStore(new GitHubClient(reg), deviceName(), window.localStorage);
+    const repoId = `${reg.owner}/${reg.repo}@${reg.branch}`;
+    const s = new TaskStore(new GitHubClient(reg), deviceName(), window.localStorage, repoId);
     setStore(s);
     void s.start();
     const onVisible = () => s.setVisible(document.visibilityState !== 'hidden');
-    const onHide = () => void s.flush();
+    const onHide = () => {
+      s.markClosed();
+      void s.flush();
+    };
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) s.markOpen();
+    };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
       s.stop();
     };
   }, [reg]);

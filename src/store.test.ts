@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGitHub } from './fakeGitHub';
 import { GitHubClient, MEMBERS_PATH, TASKS_PATH } from './github';
-import { PENDING_KEY, TaskStore, pollInterval } from './store';
+import { ORPHAN_MS, PENDING_PREFIX, TaskStore, pollInterval } from './store';
 import { createTask, emptyTasksFile, type Op, type Task } from './tasks';
 
 const REG = { owner: 'acme', repo: 'board-data', branch: 'main', token: 'good-token' };
+const REPO_ID = 'acme/board-data@main';
+const OWN_KEY = `${PENDING_PREFIX}tabB`;
 let fake: FakeGitHub;
 let store: TaskStore;
 
@@ -24,7 +26,7 @@ const master = JSON.stringify({
 const patch = (id: string, p: Extract<Op, { type: 'patch' }>['patch']): Op => ({ type: 'patch', id, patch: p, at: '2026-12-04T00:00:00Z', by: 'B' });
 
 async function startStore(): Promise<void> {
-  store = new TaskStore(new GitHubClient(REG, fake.fetch), '端末B', localStorage);
+  store = new TaskStore(new GitHubClient(REG, fake.fetch), '端末B', localStorage, REPO_ID, 'tabB');
   await store.start();
 }
 
@@ -57,16 +59,16 @@ describe('TaskStore', () => {
     expect(store.getState().tasks).toEqual([a]);
     expect(store.getState().pendingCount).toBe(1);
     expect(store.getState().status).toBe('pending');
-    expect(JSON.parse(localStorage.getItem(PENDING_KEY)!)).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(OWN_KEY)!).ops).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(5100);
     expect(stored()).toEqual([a]);
     expect(store.getState().pendingCount).toBe(0);
-    expect(JSON.parse(localStorage.getItem(PENDING_KEY) ?? '[]')).toEqual([]);
+    expect(localStorage.getItem(OWN_KEY)).toBeNull();
   });
 
   it('未送信の操作は開き直しても復元されて送られる', async () => {
     const a = task('A');
-    localStorage.setItem(PENDING_KEY, JSON.stringify([{ type: 'add', task: a }]));
+    localStorage.setItem(`${PENDING_PREFIX}old`, JSON.stringify({ repo: REPO_ID, at: Date.now(), closed: true, ops: [{ type: 'add', task: a }] }));
     await startStore();
     expect(store.getState().tasks).toEqual([a]);
     await vi.advanceTimersByTimeAsync(5100);
@@ -74,9 +76,92 @@ describe('TaskStore', () => {
   });
 
   it('壊れた未送信データは捨てる', async () => {
-    localStorage.setItem(PENDING_KEY, '{壊れ');
+    localStorage.setItem(`${PENDING_PREFIX}old`, '{壊れ');
     await startStore();
     expect(store.getState().pendingCount).toBe(0);
+    expect(localStorage.getItem(`${PENDING_PREFIX}old`)).toBeNull();
+  });
+
+  it('形の正しくない操作が混じった未送信データは、送らずに捨てる', async () => {
+    putTasks([task('A')]);
+    const before = fake.text(TASKS_PATH);
+    localStorage.setItem(
+      `${PENDING_PREFIX}old`,
+      JSON.stringify({ repo: REPO_ID, at: Date.now(), closed: true, ops: [{ type: 'add' }, { type: 'patch', patch: {} }] }),
+    );
+    await startStore();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(store.getState().pendingCount).toBe(0);
+    expect(fake.count('PUT')).toBe(0);
+    expect(fake.text(TASKS_PATH)).toBe(before);
+  });
+
+  it('別のデータ置き場向けの未送信データは送らずに捨てる', async () => {
+    localStorage.setItem(
+      `${PENDING_PREFIX}old`,
+      JSON.stringify({ repo: 'other/repo@main', at: Date.now(), closed: true, ops: [{ type: 'add', task: task('よそ') }] }),
+    );
+    await startStore();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(store.getState().pendingCount).toBe(0);
+    expect(fake.count('PUT')).toBe(0);
+    expect(localStorage.getItem(`${PENDING_PREFIX}old`)).toBeNull();
+  });
+
+  it('開いている別のタブの未送信データには手を出さない', async () => {
+    let tabAOffline = false;
+    const tabAFetch: typeof fetch = (i, init) => (tabAOffline ? Promise.reject(new TypeError('offline')) : fake.fetch(i, init));
+    const tabA = new TaskStore(new GitHubClient(REG, tabAFetch), '端末B', localStorage, REPO_ID, 'tabA');
+    await tabA.start();
+    tabA.setVisible(false);
+    // タブA は通信できない状態で操作を持ち続ける
+    tabAOffline = true;
+    const a = task('A');
+    tabA.dispatch({ type: 'add', task: a });
+    const keyA = `${PENDING_PREFIX}tabA`;
+    expect(JSON.parse(localStorage.getItem(keyA)!).ops).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5100);
+    // タブB を開いても、タブA の操作は取り込まない（タブA が生きているため）
+    await startStore();
+    expect(store.getState().pendingCount).toBe(0);
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(JSON.parse(localStorage.getItem(keyA)!).ops).toHaveLength(1);
+    tabA.stop();
+  });
+
+  it('閉じたタブの未送信データはすぐ引き継いで送る', async () => {
+    const tabA = new TaskStore(new GitHubClient(REG, () => Promise.reject(new TypeError('offline'))), '端末B', localStorage, REPO_ID, 'tabA');
+    const a = task('A');
+    await tabA.start(); // 通信できないので読み込めない（編集不可）
+    tabA.stop();
+    localStorage.setItem(`${PENDING_PREFIX}tabA`, JSON.stringify({ repo: REPO_ID, at: Date.now(), closed: false, ops: [{ type: 'add', task: a }] }));
+    // 閉じたことを記録する
+    const tabA2 = new TaskStore(new GitHubClient(REG, fake.fetch), '端末B', localStorage, REPO_ID, 'tabA');
+    tabA2.markClosed();
+    await startStore();
+    expect(store.getState().tasks).toEqual([a]);
+    await vi.advanceTimersByTimeAsync(5100);
+    expect(stored()).toEqual([a]);
+    expect(localStorage.getItem(`${PENDING_PREFIX}tabA`)).toBeNull();
+  });
+
+  it('応答のないタブ（一定時間 生存の記録が無い）の未送信データは引き継ぐ', async () => {
+    const a = task('A');
+    localStorage.setItem(`${PENDING_PREFIX}gone`, JSON.stringify({ repo: REPO_ID, at: Date.now(), closed: false, ops: [{ type: 'add', task: a }] }));
+    await startStore();
+    expect(store.getState().pendingCount).toBe(0);
+    await vi.advanceTimersByTimeAsync(ORPHAN_MS + 61000);
+    expect(stored()).toEqual([a]);
+  });
+
+  it('生きているタブは定期的に生存を記録する', async () => {
+    localStorage.setItem(`${PENDING_PREFIX}tabA`, JSON.stringify({ repo: REPO_ID, at: Date.now(), closed: false, ops: [{ type: 'add', task: task('A') }] }));
+    const tabA = new TaskStore(new GitHubClient(REG, () => Promise.reject(new TypeError('offline'))), '端末B', localStorage, REPO_ID, 'tabA');
+    void tabA.start();
+    await vi.advanceTimersByTimeAsync(ORPHAN_MS);
+    const at = JSON.parse(localStorage.getItem(`${PENDING_PREFIX}tabA`)!).at as number;
+    expect(Date.now() - at).toBeLessThan(ORPHAN_MS / 2);
+    tabA.stop();
   });
 
   it('他の端末で削除されたタスクは、更新しても復活しない', async () => {
@@ -127,7 +212,8 @@ describe('TaskStore', () => {
     await startStore();
     const realFetch = fake.fetch;
     fake.fetch = () => Promise.reject(new TypeError('offline'));
-    store = new TaskStore(new GitHubClient(REG, (i, init) => fake.fetch(i, init)), '端末B', localStorage);
+    store.stop();
+    store = new TaskStore(new GitHubClient(REG, (i, init) => fake.fetch(i, init)), '端末B', localStorage, REPO_ID, 'tabB');
     await store.start();
     expect(store.getState().status).toBe('offline');
     fake.fetch = realFetch;

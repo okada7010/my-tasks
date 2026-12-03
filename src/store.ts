@@ -1,6 +1,6 @@
 import { RepoError, type GitHubClient, type TasksSnapshot } from './github';
 import type { Member } from './members';
-import { applyOps, type Op, type Task } from './tasks';
+import { applyOps, isOp, type Op, type Task } from './tasks';
 
 export type SyncStatus = 'loading' | 'ready' | 'saving' | 'pending' | 'offline' | 'rate-limited' | 'unauthorized' | 'corrupt';
 
@@ -18,8 +18,22 @@ export type StoreState = {
   lastSyncAt: number | null;
 };
 
-/** 未送信の操作を端末に残すキー（タブを閉じても失わないため） */
-export const PENDING_KEY = 'my-tasks:v2:pending';
+/**
+ * 未送信の操作を端末に残すキーの頭（後ろにタブの ID を付ける）。
+ * タブごとに分けるのは、別のタブの保存で自分の分を消されないようにするため。
+ */
+export const PENDING_PREFIX = 'my-tasks:v2:pending:';
+/** この時間 生存の記録が無いタブは、閉じられたものとして未送信データを引き継ぐ */
+export const ORPHAN_MS = 5 * 60_000;
+/** 生存を記録する間隔（裏に回ったタブはタイマーが1分ごとに間引かれるため、余裕をとる） */
+const HEARTBEAT_MS = 30_000;
+
+type PendingEntry = { repo: string; at: number; closed: boolean; ops: Op[] };
+
+function newTabId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
 
 export const SAVE_IDLE_MS = 5000;
 export const SAVE_MAX_MS = 20000;
@@ -33,13 +47,6 @@ export function pollInterval(remaining: number | null): number {
   if (remaining === null || remaining >= 1500) return 60000;
   if (remaining >= 500) return 120000;
   return 300000;
-}
-
-function isOpArray(v: unknown): v is Op[] {
-  return (
-    Array.isArray(v) &&
-    v.every((o) => typeof o === 'object' && o !== null && ['add', 'patch', 'delete'].includes((o as Op).type))
-  );
 }
 
 /**
@@ -66,14 +73,30 @@ export class TaskStore {
   private rateWait = RATE_WAIT_START_MS;
   private error: string | null = null;
   private lastSyncAt: number | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private readonly pendingKey: string;
 
   constructor(
     private client: GitHubClient,
     private device: string,
     private storage: Storage | null = null,
+    /** データの置き場（owner/repo@branch）。別の置き場向けの未送信データを送らないため */
+    private repoId = '',
+    tabId: string = newTabId(),
   ) {
-    this.queue = this.readPending();
+    this.pendingKey = PENDING_PREFIX + tabId;
+    this.queue = this.readEntry(this.pendingKey)?.ops ?? [];
     if (this.queue.length > 0) this.firstPendingAt = Date.now();
+  }
+
+  /** ページを閉じるときに呼ぶ。未送信データを他のタブがすぐ引き継げるようにする */
+  markClosed(): void {
+    this.writePending(true);
+  }
+
+  /** ページが（戻る操作などで）再表示されたときに呼ぶ。閉じた印を取り消す */
+  markOpen(): void {
+    this.writePending(false);
   }
 
   getState = (): StoreState => this.state;
@@ -87,6 +110,12 @@ export class TaskStore {
 
   async start(): Promise<void> {
     if (this.stopped) return;
+    if (this.heartbeat === null) {
+      this.heartbeat = setInterval(() => {
+        if (this.queue.length > 0) this.writePending();
+      }, HEARTBEAT_MS);
+    }
+    this.adoptOrphans();
     try {
       this.snapshot = await this.exclusive(() => this.client.loadTasks());
       this.lastSyncAt = Date.now();
@@ -110,6 +139,8 @@ export class TaskStore {
     this.stopped = true;
     for (const t of [this.saveTimer, this.pollTimer, this.startTimer]) if (t !== null) clearTimeout(t);
     this.saveTimer = this.pollTimer = this.startTimer = null;
+    if (this.heartbeat !== null) clearInterval(this.heartbeat);
+    this.heartbeat = null;
   }
 
   /** 操作を即座に画面へ反映し、保存待ちに入れる */
@@ -147,21 +178,75 @@ export class TaskStore {
 
   // ---- 内部 ----
 
-  private readPending(): Op[] {
+  /** 端末に残した1タブ分の未送信データを読む。壊れている・別の置き場向けなら null */
+  private readEntry(key: string): PendingEntry | null {
     try {
-      const raw = this.storage?.getItem(PENDING_KEY);
-      if (!raw) return [];
-      const v: unknown = JSON.parse(raw);
-      return isOpArray(v) ? v : [];
+      const raw = this.storage?.getItem(key);
+      if (!raw) return null;
+      const v = JSON.parse(raw) as Partial<PendingEntry> | null;
+      if (
+        typeof v !== 'object' || v === null || v.repo !== this.repoId || typeof v.at !== 'number' ||
+        !Array.isArray(v.ops) || !v.ops.every(isOp)
+      ) {
+        return null;
+      }
+      return { repo: v.repo, at: v.at, closed: v.closed === true, ops: v.ops };
     } catch {
-      return [];
+      return null;
     }
   }
 
-  private writePending(): void {
+  private removeKey(key: string): void {
     try {
-      if (this.queue.length === 0) this.storage?.removeItem(PENDING_KEY);
-      else this.storage?.setItem(PENDING_KEY, JSON.stringify(this.queue));
+      this.storage?.removeItem(key);
+    } catch {
+      // 消せなくても次回また確かめる
+    }
+  }
+
+  /**
+   * 閉じたタブ・応答のないタブが残した未送信データを引き継ぐ。
+   * 開いているタブの分には手を出さない（二重に送ったり、消したりしないため）。
+   * 壊れたもの・別の置き場向けのものは送らずに捨てる。
+   */
+  private adoptOrphans(): void {
+    if (!this.storage) return;
+    let keys: string[] = [];
+    try {
+      for (let i = 0; i < this.storage.length; i++) {
+        const k = this.storage.key(i);
+        if (k && k.startsWith(PENDING_PREFIX) && k !== this.pendingKey) keys.push(k);
+      }
+    } catch {
+      keys = [];
+    }
+    let adopted = false;
+    for (const key of keys) {
+      const entry = this.readEntry(key);
+      if (!entry) {
+        this.removeKey(key);
+        continue;
+      }
+      if (!entry.closed && Date.now() - entry.at < ORPHAN_MS) continue;
+      this.queue.push(...entry.ops);
+      this.removeKey(key);
+      adopted = true;
+    }
+    if (adopted) {
+      this.writePending();
+      if (this.firstPendingAt === null) this.firstPendingAt = Date.now();
+      this.emit();
+      this.scheduleSave();
+    }
+  }
+
+  private writePending(closed = false): void {
+    try {
+      if (this.queue.length === 0) this.storage?.removeItem(this.pendingKey);
+      else {
+        const entry: PendingEntry = { repo: this.repoId, at: Date.now(), closed, ops: this.queue };
+        this.storage?.setItem(this.pendingKey, JSON.stringify(entry));
+      }
     } catch {
       // 端末に残せなくても、画面と保存は続ける
     }
@@ -316,6 +401,7 @@ export class TaskStore {
     } catch (e) {
       this.handleError(e);
     }
+    this.adoptOrphans();
     this.schedulePoll();
   }
 }
