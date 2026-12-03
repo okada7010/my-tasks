@@ -112,7 +112,7 @@ describe('暗号文の作成画面', () => {
     await mount('');
     act(() => setValue(byLabel<HTMLInputElement>('所有者'), 'acme'));
     act(() => setValue(byLabel<HTMLInputElement>('リポジトリ名'), 'board-data'));
-    act(() => setValue(byLabel<HTMLInputElement>('鍵'), 'good-token'));
+    act(() => setValue(byLabel<HTMLInputElement>('鍵'), 'github_pat_test'));
     act(() => setValue(byLabel<HTMLInputElement>('暗証番号（4桁）'), '4321'));
     await act(async () => {
       q<HTMLFormElement>('form.setup')!.requestSubmit();
@@ -125,7 +125,7 @@ describe('暗号文の作成画面', () => {
       out = byLabel<HTMLTextAreaElement>('作成した暗号文').value;
     }
     expect(out.startsWith('MT1.')).toBe(true);
-    expect(out).not.toContain('good-token');
+    expect(out).not.toContain('github_pat_test');
     // 作成画面は通信しない
     expect(fake.calls).toHaveLength(0);
   });
@@ -230,5 +230,21 @@ describe('鍵が無効になったとき', () => {
     act(() => byLabel('暗証番号を入れ直す').click());
     expect(loadRegistration()).toBeNull();
     expect(q('form.unlock')).not.toBeNull();
+  });
+});
+
+describe('暗号文の作成画面の入力チェック', () => {
+  it('鍵の形でなければ作らない', async () => {
+    window.location.hash = '#/setup';
+    await mount('');
+    act(() => setValue(byLabel<HTMLInputElement>('所有者'), 'acme'));
+    act(() => setValue(byLabel<HTMLInputElement>('リポジトリ名'), 'board-data'));
+    act(() => setValue(byLabel<HTMLInputElement>('鍵'), 'my-tasks-key'));
+    act(() => setValue(byLabel<HTMLInputElement>('暗証番号（4桁）'), '4321'));
+    await act(async () => {
+      q<HTMLFormElement>('form.setup')!.requestSubmit();
+    });
+    expect(container.textContent).toContain('github_pat_ で始まる');
+    expect(byLabel<HTMLTextAreaElement>('作成した暗号文').value).toBe('');
   });
 });

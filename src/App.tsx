@@ -119,6 +119,10 @@ function SetupPage() {
     e.preventDefault();
     setError('');
     setOut('');
+    if (!/^(github_pat_|ghp_)/.test(v.token.trim())) {
+      setError('鍵は github_pat_ で始まる文字列です。鍵の名前ではなく、作成直後に表示される鍵そのものを貼ってください。');
+      return;
+    }
     try {
       setOut(await lockRegistration({ owner: v.owner.trim(), repo: v.repo.trim(), branch: v.branch.trim(), token: v.token.trim() }, v.pin));
     } catch (err) {
