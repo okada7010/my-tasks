@@ -14,10 +14,10 @@ describe('loadTasks / saveTasks', () => {
   it('保存したものがそのまま読める', () => {
     const tasks = sample();
     expect(saveTasks(localStorage, tasks)).toBe(true);
-    expect(loadTasks(localStorage)).toEqual({ tasks, warning: null });
+    expect(loadTasks(localStorage)).toEqual({ tasks, warning: null, readOnly: false });
   });
   it('何も保存されていなければ空で警告なし', () => {
-    expect(loadTasks(localStorage)).toEqual({ tasks: [], warning: null });
+    expect(loadTasks(localStorage)).toEqual({ tasks: [], warning: null, readOnly: false });
   });
   it('壊れたデータは空で開き、元データを退避する', () => {
     localStorage.setItem(STORAGE_KEY, '{壊れ');
@@ -31,6 +31,19 @@ describe('loadTasks / saveTasks', () => {
     const r = loadTasks(localStorage);
     expect(r.tasks).toEqual([]);
     expect(r.warning).toBeTruthy();
+  });
+  it('壊れたデータを退避できなければ readOnly になる', () => {
+    const s = {
+      getItem: () => '{壊れ',
+      setItem: () => { throw new Error('quota'); },
+    } as unknown as Storage;
+    const r = loadTasks(s);
+    expect(r.tasks).toEqual([]);
+    expect(r.readOnly).toBe(true);
+    expect(r.warning).toContain('保存を止めています');
+  });
+  it('普段は readOnly ではない', () => {
+    expect(loadTasks(localStorage).readOnly).toBe(false);
   });
   it('保存先が使えなければ空と警告、保存は false', () => {
     const r = loadTasks(null);

@@ -12,6 +12,9 @@ export const WARN_NO_STORAGE =
 export const WARN_BROKEN =
   '保存データが読めなかったため、空の状態で開きました。バックアップがあれば「バックアップから戻す」で復元してください。';
 
+export const WARN_READ_ONLY =
+  '保存データが読めず、退避もできなかったため、元のデータを残すために保存を止めています。この画面で入力したタスクは保存されません。';
+
 export function getStorage(): Storage | null {
   try {
     const s = window.localStorage;
@@ -44,27 +47,30 @@ function isTaskArray(x: unknown): x is Task[] {
   return Array.isArray(x) && x.every(isTask);
 }
 
-export function loadTasks(storage: Storage | null): { tasks: Task[]; warning: string | null } {
-  if (!storage) return { tasks: [], warning: WARN_NO_STORAGE };
+export type LoadResult = { tasks: Task[]; warning: string | null; readOnly: boolean };
+
+export function loadTasks(storage: Storage | null): LoadResult {
+  if (!storage) return { tasks: [], warning: WARN_NO_STORAGE, readOnly: false };
   let raw: string | null;
   try {
     raw = storage.getItem(STORAGE_KEY);
   } catch {
-    return { tasks: [], warning: WARN_NO_STORAGE };
+    return { tasks: [], warning: WARN_NO_STORAGE, readOnly: false };
   }
-  if (raw === null) return { tasks: [], warning: null };
+  if (raw === null) return { tasks: [], warning: null, readOnly: false };
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (isTaskArray(parsed)) return { tasks: parsed, warning: null };
+    if (isTaskArray(parsed)) return { tasks: parsed, warning: null, readOnly: false };
   } catch {
     // 下で壊れたデータとして扱う
   }
   try {
     storage.setItem(BROKEN_KEY, raw);
   } catch {
-    // 退避できなくても起動は続ける
+    // 退避できなければ、元データを残すため保存を止める
+    return { tasks: [], warning: WARN_READ_ONLY, readOnly: true };
   }
-  return { tasks: [], warning: WARN_BROKEN };
+  return { tasks: [], warning: WARN_BROKEN, readOnly: false };
 }
 
 export function saveTasks(storage: Storage | null, tasks: Task[]): boolean {

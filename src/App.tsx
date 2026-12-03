@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import BackupBar from './BackupBar';
 import TaskForm from './TaskForm';
 import TaskItem from './TaskItem';
-import { getStorage, loadTasks, saveTasks } from './storage';
+import { STORAGE_KEY, getStorage, loadTasks, saveTasks } from './storage';
 import { createTask, filterTasks, localDateString, sortTasks, toggleDone, updateTask, type Filter, type Task } from './tasks';
 
 const TABS: { key: Filter; label: string }[] = [
@@ -14,21 +14,37 @@ const TABS: { key: Filter; label: string }[] = [
 const WARN_SAVE_FAILED = '保存に失敗しました。ブラウザの保存領域がいっぱいか、保存が許可されていません。';
 
 export default function App() {
-  const storage = useMemo(getStorage, []);
-  const initial = useMemo(() => loadTasks(storage), [storage]);
+  const [storage] = useState(getStorage);
+  const [initial] = useState(() => loadTasks(storage));
   const [tasks, setTasks] = useState<Task[]>(initial.tasks);
   const [filter, setFilter] = useState<Filter>('open');
   const [saveFailed, setSaveFailed] = useState(false);
   const [today, setToday] = useState(() => localDateString(new Date()));
-  const first = useRef(true);
+  /** 読み込んだ直後・別タブから取り込んだ直後は書き戻さない */
+  const skipSave = useRef(true);
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
+    if (skipSave.current) {
+      skipSave.current = false;
       return;
     }
+    if (initial.readOnly) return;
     setSaveFailed(!saveTasks(storage, tasks));
-  }, [storage, tasks]);
+  }, [storage, tasks, initial.readOnly]);
+
+  // 同じ端末の別タブでの変更を取り込む（古い一覧で上書きして消さないため）
+  useEffect(() => {
+    if (!storage || initial.readOnly) return;
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY) return;
+      const r = loadTasks(storage);
+      if (r.warning) return;
+      skipSave.current = true;
+      setTasks(r.tasks);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [storage, initial.readOnly]);
 
   // 日付が変わったら期限の表示を更新する
   useEffect(() => {

@@ -92,6 +92,36 @@ describe('App', () => {
     expect(titles()).toEqual(['見積作成']);
   });
 
+  it('別のタブで追加されたタスクを取り込み、上書きで消さない', () => {
+    add('タブAの仕事');
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!);
+    const other = { ...saved[0], id: 'other-tab', title: 'タブBの仕事' };
+    const next = JSON.stringify([...saved, other]);
+    act(() => {
+      localStorage.setItem(STORAGE_KEY, next);
+      window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: next }));
+    });
+    expect(titles()).toContain('タブBの仕事');
+    add('タブAの次の仕事');
+    const after = localStorage.getItem(STORAGE_KEY)!;
+    expect(after).toContain('タブBの仕事');
+    expect(after).toContain('タブAの次の仕事');
+  });
+
+  it('壊れたデータを退避できないときは、上書き保存しない', () => {
+    unmount();
+    localStorage.setItem(STORAGE_KEY, '{壊れ');
+    const orig = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      if (k.endsWith(':broken')) throw new Error('quota');
+      return orig.call(this, k, v);
+    });
+    mount();
+    add('新しい仕事');
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('{壊れ');
+    expect(container.textContent).toContain('保存を止めています');
+  });
+
   it('壊れた保存データでも落ちずに警告を出す', () => {
     unmount();
     localStorage.setItem(STORAGE_KEY, '{壊れ');
