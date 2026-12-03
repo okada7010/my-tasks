@@ -1,13 +1,11 @@
-import { parseMembers, type Member } from './members';
 import type { Registration } from './registration';
 import { emptyTasksFile, parseTasksFile, type Task, type TasksFile } from './tasks';
 
 const API = 'https://api.github.com';
 const MAX_ATTEMPTS = 5;
 
-/** 書き込むのはこのファイルだけ。ボードのデータ（data/ 以下）は読むだけ */
+/** 書き込むのはこのファイルだけ */
 export const TASKS_PATH = 'tasks/tasks.json';
-export const MEMBERS_PATH = 'data/master.json';
 
 export type RepoErrorCode = 'network' | 'unauthorized' | 'not-found' | 'rate-limited' | 'corrupt';
 
@@ -44,7 +42,7 @@ function decodeBase64(b64: string): string {
   return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
 }
 
-/** 非公開リポジトリの tasks.json を GitHub Contents API で読み書きする（行動予定ボードの方式を簡略化） */
+/** 非公開リポジトリの tasks.json を GitHub Contents API で読み書きする */
 export class GitHubClient {
   private rateInfo: RateInfo = { remaining: null, resetAt: null };
   private fetchImpl: typeof fetch;
@@ -180,16 +178,5 @@ export class GitHubClient {
       if (result !== 'conflict') return { file, sha: result.sha, etag: null };
     }
     throw new RepoError('network', '保存が混み合っています。しばらくして再度送ります');
-  }
-
-  /** ボードのメンバー一覧。無い・壊れている場合は null（通信の失敗は RepoError） */
-  async loadMembers(): Promise<Member[] | null> {
-    const raw = await this.getRaw(MEMBERS_PATH);
-    if (raw === null || raw === 'same') return null;
-    try {
-      return parseMembers(JSON.parse(raw.text));
-    } catch {
-      return null;
-    }
   }
 }

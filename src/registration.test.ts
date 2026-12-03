@@ -1,29 +1,55 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { REGISTER_URL, decodeRegistration, deviceName, loadRegistration } from './registration';
-import { TEST_CODE as CODE } from './testUtils';
+import { isPin, loadRegistration, lockRegistration, saveRegistration, unlockRegistration } from './registration';
+
+const REG = { owner: 'acme', repo: 'tasks-data', branch: 'main', token: 'good-token' };
 
 beforeEach(() => localStorage.clear());
 
-describe('registration', () => {
-  it('ボードの登録コードを読める', () => {
-    localStorage.setItem('yb.reg', CODE);
-    expect(loadRegistration()).toEqual({ owner: 'acme', repo: 'board-data', branch: 'main', token: 'good-token' });
+describe('4桁での暗号化', () => {
+  it('同じ4桁で元に戻せる', async () => {
+    const blob = await lockRegistration(REG, '1234');
+    expect(blob.startsWith('MT1.')).toBe(true);
+    expect(blob).not.toContain('good-token');
+    expect(blob).not.toContain('tasks-data');
+    expect(await unlockRegistration(blob, '1234')).toEqual(REG);
   });
-  it('お試しモードだけの端末は未登録', () => {
-    localStorage.setItem('yb.demo', '1');
+  it('違う4桁では開けない', async () => {
+    const blob = await lockRegistration(REG, '1234');
+    await expect(unlockRegistration(blob, '0000')).rejects.toThrow('暗証番号が違います');
+  });
+  it('壊れた暗号文は開けない', async () => {
+    await expect(unlockRegistration('MT1.abc', '1234')).rejects.toThrow();
+    await expect(unlockRegistration('', '1234')).rejects.toThrow();
+  });
+  it('毎回ちがう暗号文になる', async () => {
+    expect(await lockRegistration(REG, '1234')).not.toBe(await lockRegistration(REG, '1234'));
+  });
+  it('4桁の数字だけを受け付ける', () => {
+    expect(isPin('0123')).toBe(true);
+    expect(isPin('123')).toBe(false);
+    expect(isPin('12345')).toBe(false);
+    expect(isPin('12a4')).toBe(false);
+  });
+  it('不正な登録情報では暗号化しない', async () => {
+    await expect(lockRegistration({ ...REG, owner: 'a b' }, '1234')).rejects.toThrow();
+    await expect(lockRegistration(REG, '12')).rejects.toThrow();
+  });
+});
+
+describe('端末への保存', () => {
+  it('保存した登録情報を読める', () => {
+    saveRegistration(REG);
+    expect(loadRegistration()).toEqual(REG);
+  });
+  it('何も無い・壊れていれば null', () => {
+    expect(loadRegistration()).toBeNull();
+    localStorage.setItem('my-tasks:v2:reg', '{壊れ');
+    expect(loadRegistration()).toBeNull();
+    localStorage.setItem('my-tasks:v2:reg', JSON.stringify({ ...REG, token: '' }));
     expect(loadRegistration()).toBeNull();
   });
-  it('壊れた登録コードは未登録扱い', () => {
-    localStorage.setItem('yb.reg', 'YB1.@@@');
+  it('ボードの登録情報は使わない', () => {
+    localStorage.setItem('yb.reg', 'YB1.xxxx');
     expect(loadRegistration()).toBeNull();
-    expect(() => decodeRegistration('XX')).toThrow();
-  });
-  it('端末名が無ければ（未設定）', () => {
-    expect(deviceName()).toBe('（未設定）');
-    localStorage.setItem('yb.device', ' 事務所PC ');
-    expect(deviceName()).toBe('事務所PC');
-  });
-  it('登録ページの案内先', () => {
-    expect(REGISTER_URL).toBe('https://okada7010.github.io/yotei-board/#/register');
   });
 });

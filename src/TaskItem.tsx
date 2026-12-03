@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import TaskForm from './TaskForm';
-import type { Member } from './members';
 import { CHECK_KEYS, CHECK_LABEL, PRIORITY_LABEL, dueStatus, formatRange, type CheckKey, type Task, type TaskInput } from './tasks';
 
 type Props = {
   task: Task;
   today: string;
-  members: Member[] | null;
+  names: string[];
   readOnly: boolean;
   onToggle: () => void;
   onCheck: (key: CheckKey, value: boolean) => void;
@@ -17,18 +16,13 @@ type Props = {
 
 const DUE_NOTE = { overdue: '（期限切れ）', today: '（期間中）', normal: '', none: '' } as const;
 
-export function assigneeName(task: Task, members: Member[] | null): string {
-  if (!task.assigneeId) return '';
-  return members?.find((m) => m.id === task.assigneeId)?.name ?? '（不明）';
-}
-
-export default function TaskItem({ task, today, members, readOnly, onToggle, onCheck, onSave, onDelete }: Props) {
+export default function TaskItem({ task, today, names, readOnly, onToggle, onCheck, onSave, onDelete }: Props) {
   /** 開いた時点のタスク（保存時は、これと比べて変えた項目だけを送る） */
   const [openedFrom, setOpenedFrom] = useState<Task | null>(null);
   const status = dueStatus(task, today);
   const range = formatRange(task);
   const doneCount = CHECK_KEYS.filter((k) => task.checks[k]).length;
-  const name = assigneeName(task, members);
+  const name = task.assignee ?? '';
 
   return (
     <li className={`task due-${status}${task.done ? ' done' : ''}${openedFrom ? ' open' : ''}`}>
@@ -77,9 +71,9 @@ export default function TaskItem({ task, today, members, readOnly, onToggle, onC
             end: openedFrom.end,
             content: openedFrom.content,
             priority: openedFrom.priority,
-            assigneeId: openedFrom.assigneeId,
+            assignee: openedFrom.assignee,
           }}
-          members={members}
+          names={names}
           submitLabel="保存"
           disabled={readOnly}
           onSubmit={(input) => {

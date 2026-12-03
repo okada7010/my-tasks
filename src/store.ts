@@ -1,13 +1,10 @@
 import { RepoError, type GitHubClient, type TasksSnapshot } from './github';
-import type { Member } from './members';
 import { applyOps, isOp, type Op, type Task } from './tasks';
 
 export type SyncStatus = 'loading' | 'ready' | 'saving' | 'pending' | 'offline' | 'rate-limited' | 'unauthorized' | 'corrupt';
 
 export type StoreState = {
   tasks: Task[];
-  /** 読めなければ null */
-  members: Member[] | null;
   status: SyncStatus;
   /** まだ保存できていない操作の数 */
   pendingCount: number;
@@ -42,7 +39,7 @@ const BACKOFF_MAX_MS = 60000;
 const RATE_WAIT_START_MS = 60000;
 const RATE_WAIT_MAX_MS = 600000;
 
-/** 残りの通信回数に応じた問い合わせ間隔（回数はボードと分け合うため控えめにする） */
+/** 残りの通信回数に応じた問い合わせ間隔（回数は同じ GitHub ユーザーの行動予定ボードと分け合うため控えめにする） */
 export function pollInterval(remaining: number | null): number {
   if (remaining === null || remaining >= 1500) return 60000;
   if (remaining >= 500) return 120000;
@@ -55,10 +52,9 @@ export function pollInterval(remaining: number | null): number {
  */
 export class TaskStore {
   private snapshot: TasksSnapshot | null = null;
-  private members: Member[] | null = null;
   private queue: Op[] = [];
   private listeners = new Set<() => void>();
-  private state: StoreState = { tasks: [], members: null, status: 'loading', pendingCount: 0, error: null, readOnly: true, lastSyncAt: null };
+  private state: StoreState = { tasks: [], status: 'loading', pendingCount: 0, error: null, readOnly: true, lastSyncAt: null };
   private chain: Promise<unknown> = Promise.resolve();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -121,7 +117,6 @@ export class TaskStore {
       this.lastSyncAt = Date.now();
       this.clearBlock();
       this.emit();
-      await this.refreshMembers();
       this.schedulePoll();
       if (this.queue.length > 0) this.scheduleSave();
     } catch (e) {
@@ -162,7 +157,7 @@ export class TaskStore {
     await this.save();
   }
 
-  /** 画面が隠れている間は問い合わせを止める。戻ったらタスクとメンバーを読み直す */
+  /** 画面が隠れている間は問い合わせを止める。戻ったら読み直す */
   setVisible(v: boolean): void {
     if (this.visible === v) return;
     this.visible = v;
@@ -172,7 +167,6 @@ export class TaskStore {
     }
     if (v && this.snapshot && !this.stopped) {
       void this.poll();
-      void this.refreshMembers();
     }
   }
 
@@ -259,15 +253,6 @@ export class TaskStore {
     return run;
   }
 
-  private async refreshMembers(): Promise<void> {
-    try {
-      this.members = await this.exclusive(() => this.client.loadMembers());
-    } catch {
-      // メンバーが読めなくてもタスクは使えるので、状態には出さない
-      return;
-    }
-    this.emit();
-  }
 
   private halted(): boolean {
     return this.blocked === 'unauthorized' || this.blocked === 'corrupt';
@@ -322,7 +307,6 @@ export class TaskStore {
     const base = this.snapshot ? this.snapshot.file.tasks : [];
     this.state = {
       tasks: this.snapshot ? applyOps(base, this.queue) : [],
-      members: this.members,
       status: this.computeStatus(),
       pendingCount: this.queue.length,
       error: this.error,

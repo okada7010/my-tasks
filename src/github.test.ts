@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { FakeGitHub } from './fakeGitHub';
-import { GitHubClient, MEMBERS_PATH, RepoError, TASKS_PATH } from './github';
+import { GitHubClient, RepoError, TASKS_PATH } from './github';
 import { createTask, emptyTasksFile, type Task } from './tasks';
 
 const REG = { owner: 'acme', repo: 'board-data', branch: 'main', token: 'good-token' };
@@ -8,7 +8,7 @@ let fake: FakeGitHub;
 let client: GitHubClient;
 
 const task = (title: string): Task => {
-  const r = createTask({ title, start: null, end: null, content: '', priority: 'medium', assigneeId: null }, new Date(2026, 11, 3), 'T');
+  const r = createTask({ title, start: null, end: null, content: '', priority: 'medium', assignee: null }, new Date(2026, 11, 3), 'T');
   if (!r.ok) throw new Error();
   return r.task;
 };
@@ -95,30 +95,5 @@ describe('tasks.json', () => {
     fake.remaining = 1234;
     await client.loadTasks();
     expect(client.rate().remaining).toBe(1234);
-  });
-});
-
-describe('master.json', () => {
-  it('メンバーを並べて返す', async () => {
-    fake.put(
-      MEMBERS_PATH,
-      JSON.stringify({
-        version: 1,
-        groups: [{ id: 'g1', name: 'A', order: 1 }],
-        members: [
-          { id: 'm2', name: '架空二郎', groupId: 'g1', order: 2, active: true },
-          { id: 'm1', name: '架空一郎', groupId: 'g1', order: 1, active: true },
-        ],
-        vehicles: [],
-      }),
-    );
-    expect((await client.loadMembers())?.map((m) => m.id)).toEqual(['m1', 'm2']);
-  });
-  it('無ければ null', async () => {
-    expect(await client.loadMembers()).toBeNull();
-  });
-  it('壊れていれば null', async () => {
-    fake.put(MEMBERS_PATH, '{壊れ');
-    expect(await client.loadMembers()).toBeNull();
   });
 });

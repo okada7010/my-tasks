@@ -1,20 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import type { Member } from './members';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { PRIORITY_LABEL, type Priority, type TaskInput } from './tasks';
 
-export const emptyInput = (assigneeId: string | null = null): TaskInput => ({
+export const emptyInput = (assignee: string | null = null): TaskInput => ({
   title: '',
   start: null,
   end: null,
   content: '',
   priority: 'medium',
-  assigneeId,
+  assignee,
 });
 
 type Props = {
   className: string;
   initial: TaskInput;
-  members: Member[] | null;
+  /** 担当者の候補（一度使った名前） */
+  names: string[];
   submitLabel: string;
   disabled?: boolean;
   /** 受け付けたら null、受け付けなければエラー文 */
@@ -29,7 +29,7 @@ type Props = {
 };
 
 export default function TaskForm(props: Props) {
-  const { className, initial, members, submitLabel, disabled, onSubmit, resetTo, onCancel, children, extraActions } = props;
+  const { className, initial, names, submitLabel, disabled, onSubmit, resetTo, onCancel, children, extraActions } = props;
   const [v, setV] = useState<TaskInput>(initial);
   const [error, setError] = useState('');
 
@@ -45,9 +45,7 @@ export default function TaskForm(props: Props) {
     if (resetTo) setV(resetTo());
   }
 
-  // 在籍中のメンバー＋いま選ばれている人（退職などで在籍外でも表示する）
-  const options = (members ?? []).filter((m) => m.active || m.id === v.assigneeId);
-  const unknownSelected = v.assigneeId !== null && !options.some((m) => m.id === v.assigneeId);
+  const listId = useId();
 
   return (
     <form className={`task-form ${className}`} onSubmit={submit}>
@@ -87,16 +85,20 @@ export default function TaskForm(props: Props) {
           </label>
           <label>
             担当者
-            <select aria-label="担当者" value={v.assigneeId ?? ''} onChange={(e) => setV({ ...v, assigneeId: e.target.value || null })}>
-              <option value="">未設定</option>
-              {options.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-              {unknownSelected && <option value={v.assigneeId!}>（不明）</option>}
-            </select>
+            <input
+              aria-label="担当者"
+              placeholder="名前（任意）"
+              list={listId}
+              maxLength={50}
+              value={v.assignee ?? ''}
+              onChange={(e) => setV({ ...v, assignee: e.target.value || null })}
+            />
           </label>
+          <datalist id={listId}>
+            {names.map((n) => (
+              <option key={n} value={n} />
+            ))}
+          </datalist>
         </div>
         {children}
         {error && (

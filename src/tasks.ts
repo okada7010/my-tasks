@@ -20,7 +20,7 @@ export type Task = {
   end: string | null;
   content: string;
   priority: Priority;
-  assigneeId: string | null;
+  assignee: string | null;
   checks: Checks;
   done: boolean;
   doneAt: string | null;
@@ -35,11 +35,11 @@ export type TaskInput = {
   end: string | null;
   content: string;
   priority: Priority;
-  assigneeId: string | null;
+  assignee: string | null;
 };
 
 /** 変えた項目だけを持つ。checks は指定したキーだけを上書きする */
-export type Patch = Partial<Pick<Task, 'title' | 'start' | 'end' | 'content' | 'priority' | 'assigneeId' | 'done' | 'doneAt'>> & {
+export type Patch = Partial<Pick<Task, 'title' | 'start' | 'end' | 'content' | 'priority' | 'assignee' | 'done' | 'doneAt'>> & {
   checks?: Partial<Checks>;
 };
 
@@ -71,7 +71,7 @@ export function validateInput(input: TaskInput): { ok: true; value: TaskInput } 
   if (start && end && start > end) return { ok: false, error: '期限の開始日が終了日より後になっています。' };
   return {
     ok: true,
-    value: { title, start, end, content: input.content.trim(), priority: input.priority, assigneeId: input.assigneeId || null },
+    value: { title, start, end, content: input.content.trim(), priority: input.priority, assignee: input.assignee?.trim() || null },
   };
 }
 
@@ -94,7 +94,7 @@ export function createTask(input: TaskInput, now: Date, by: string): { ok: true;
   };
 }
 
-const INPUT_KEYS = ['title', 'start', 'end', 'content', 'priority', 'assigneeId'] as const;
+const INPUT_KEYS = ['title', 'start', 'end', 'content', 'priority', 'assignee'] as const;
 
 /** 開いた時点のタスクと入力を比べ、変わった項目だけを返す（入力は validateInput 済み） */
 export function diffPatch(before: Task, input: TaskInput): Patch {
@@ -160,8 +160,8 @@ export function filterTasks(tasks: Task[], f: Filter, a: AssigneeFilter): Task[]
     if (f === 'open' && t.done) return false;
     if (f === 'done' && !t.done) return false;
     if (a === 'all') return true;
-    if (a === 'none') return t.assigneeId === null;
-    return t.assigneeId === a;
+    if (a === 'none') return t.assignee === null;
+    return t.assignee === a;
   });
 }
 
@@ -204,7 +204,7 @@ export function isTask(x: unknown): x is Task {
     isDate(t.end) &&
     isStr(t.content) &&
     (t.priority === 'high' || t.priority === 'medium' || t.priority === 'low') &&
-    (t.assigneeId === null || isStr(t.assigneeId)) &&
+    (t.assignee === null || isStr(t.assignee)) &&
     typeof c === 'object' &&
     c !== null &&
     CHECK_KEYS.every((k) => typeof c[k] === 'boolean') &&
@@ -234,7 +234,7 @@ const PATCH_SAMPLE: Task = {
   end: null,
   content: '',
   priority: 'medium',
-  assigneeId: null,
+  assignee: null,
   checks: { trip: false, docMake: false, docSubmit: false, holidayWork: false },
   done: false,
   doneAt: null,
@@ -242,7 +242,7 @@ const PATCH_SAMPLE: Task = {
   updatedAt: '',
   updatedBy: '',
 };
-const PATCH_KEYS = new Set(['title', 'start', 'end', 'content', 'priority', 'assigneeId', 'done', 'doneAt', 'checks']);
+const PATCH_KEYS = new Set(['title', 'start', 'end', 'content', 'priority', 'assignee', 'done', 'doneAt', 'checks']);
 
 /** 端末に残っていた操作の形を確かめる（壊れた操作で共有データを壊さないため） */
 export function isOp(x: unknown): x is Op {

@@ -25,7 +25,7 @@ const input = (o: Partial<TaskInput> = {}): TaskInput => ({
   end: null,
   content: '',
   priority: 'medium',
-  assigneeId: null,
+  assignee: null,
   ...o,
 });
 const mk = (o: Partial<TaskInput> = {}, created = now): Task => {
@@ -156,9 +156,9 @@ describe('sortTasks', () => {
 });
 
 describe('filterTasks', () => {
-  const a = mk({ title: 'a', assigneeId: 'm1' });
+  const a = mk({ title: 'a', assignee: 'm1' });
   const b = { ...mk({ title: 'b' }), done: true, doneAt: 'x' };
-  const c = mk({ title: 'c', assigneeId: 'm2' });
+  const c = mk({ title: 'c', assignee: 'm2' });
   it('状態で絞る', () => {
     expect(filterTasks([a, b, c], 'open', 'all').map((t) => t.title)).toEqual(['a', 'c']);
     expect(filterTasks([a, b, c], 'done', 'all').map((t) => t.title)).toEqual(['b']);

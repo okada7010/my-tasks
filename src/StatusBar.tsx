@@ -13,7 +13,7 @@ export function statusText(s: StoreState): string {
     case 'rate-limited':
       return '通信回数の制限中です。しばらく待ってから再開します。';
     case 'unauthorized':
-      return '鍵が無効です。行動予定ボードで端末登録をやり直してください。';
+      return '鍵が無効です。管理者が鍵を作り直した場合は、暗証番号を入れ直してください。';
     case 'corrupt':
       return 'データファイルが壊れているため、読み取り専用で開いています。管理者に連絡してください。';
     default:
@@ -21,13 +21,18 @@ export function statusText(s: StoreState): string {
   }
 }
 
-export default function StatusBar({ state }: { state: StoreState }) {
+export default function StatusBar({ state, onReset }: { state: StoreState; onReset?: () => void }) {
   const text = statusText(state);
   if (!text) return null;
   const alert = ['offline', 'rate-limited', 'unauthorized', 'corrupt'].includes(state.status);
   return (
     <p className={alert ? 'status warning' : 'status'} role={alert ? 'alert' : 'status'}>
       {text}
+      {state.status === 'unauthorized' && onReset && (
+        <button type="button" className="btn-sub" aria-label="暗証番号を入れ直す" onClick={onReset}>
+          暗証番号を入れ直す
+        </button>
+      )}
     </p>
   );
 }

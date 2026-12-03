@@ -98,3 +98,9 @@ button { cursor: pointer; border-radius: 8px; padding: 6px 12px; border: 1px sol
   .f-range .f-label { grid-column: 1 / -1; }
   .checks { grid-template-columns: 1fr; }
 }
+
+.unlock { display: grid; gap: 10px; justify-items: start; }
+.unlock p { margin: 0; }
+.pin { width: 8em; padding: 10px; font-size: 1.4rem; letter-spacing: 0.4em; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.setup label { display: grid; gap: 2px; font-size: 0.85rem; color: var(--sub); }
+.setup p { margin: 0; }

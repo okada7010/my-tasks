@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGitHub } from './fakeGitHub';
-import { GitHubClient, MEMBERS_PATH, TASKS_PATH } from './github';
+import { GitHubClient, TASKS_PATH } from './github';
 import { ORPHAN_MS, PENDING_PREFIX, TaskStore, pollInterval } from './store';
 import { createTask, emptyTasksFile, type Op, type Task } from './tasks';
 
@@ -11,18 +11,12 @@ let fake: FakeGitHub;
 let store: TaskStore;
 
 const task = (title: string): Task => {
-  const r = createTask({ title, start: null, end: null, content: '', priority: 'medium', assigneeId: null }, new Date(2026, 11, 3), 'T');
+  const r = createTask({ title, start: null, end: null, content: '', priority: 'medium', assignee: null }, new Date(2026, 11, 3), 'T');
   if (!r.ok) throw new Error();
   return r.task;
 };
 const putTasks = (tasks: Task[]) => fake.put(TASKS_PATH, JSON.stringify({ ...emptyTasksFile(), tasks }));
 const stored = (): Task[] => JSON.parse(fake.text(TASKS_PATH)!).tasks;
-const master = JSON.stringify({
-  version: 1,
-  groups: [{ id: 'g1', name: 'A', order: 1 }],
-  members: [{ id: 'm1', name: '架空一郎', groupId: 'g1', order: 1, active: true }],
-  vehicles: [],
-});
 const patch = (id: string, p: Extract<Op, { type: 'patch' }>['patch']): Op => ({ type: 'patch', id, patch: p, at: '2026-12-04T00:00:00Z', by: 'B' });
 
 async function startStore(): Promise<void> {
@@ -41,13 +35,11 @@ afterEach(() => {
 });
 
 describe('TaskStore', () => {
-  it('起動するとタスクとメンバーが入る', async () => {
+  it('起動するとタスクが入る', async () => {
     putTasks([task('A')]);
-    fake.put(MEMBERS_PATH, master);
     await startStore();
     const s = store.getState();
     expect(s.tasks.map((t) => t.title)).toEqual(['A']);
-    expect(s.members?.map((m) => m.name)).toEqual(['架空一郎']);
     expect(s.status).toBe('ready');
     expect(s.readOnly).toBe(false);
   });
@@ -199,13 +191,13 @@ describe('TaskStore', () => {
     expect(fake.count('GET')).toBe(gets);
   });
 
-  it('画面に戻るとタスクとメンバーを読み直す', async () => {
+  it('画面に戻ると読み直す', async () => {
     await startStore();
     store.setVisible(false);
-    fake.put(MEMBERS_PATH, master);
+    putTasks([task('裏で追加')]);
     store.setVisible(true);
     await vi.advanceTimersByTimeAsync(10);
-    expect(store.getState().members).toHaveLength(1);
+    expect(store.getState().tasks).toHaveLength(1);
   });
 
   it('通信できなければ offline で、未送信は残り、復旧後に送られる', async () => {
@@ -240,12 +232,6 @@ describe('TaskStore', () => {
     await vi.advanceTimersByTimeAsync(30000);
     expect(fake.count('PUT')).toBe(0);
     expect(fake.text(TASKS_PATH)).toBe('{壊れ');
-  });
-
-  it('master.json が無くても ready で、メンバーは null', async () => {
-    await startStore();
-    expect(store.getState().members).toBeNull();
-    expect(store.getState().status).toBe('ready');
   });
 
   it('pollInterval は残り回数で延びる', () => {
