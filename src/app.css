@@ -44,33 +44,48 @@ button { cursor: pointer; border-radius: 8px; padding: 6px 12px; border: 1px sol
 .btn-main { background: var(--main); color: var(--main-text); border-color: var(--main); font-weight: 600; }
 .btn-danger { color: var(--danger); }
 .warning { background: var(--overdue-bg); border: 1px solid var(--danger); border-radius: 8px; padding: 8px 12px; }
+.status { margin: 0 0 12px; font-size: 0.9rem; color: var(--sub); }
+.status.warning { color: var(--text); }
 
-.task-form { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; }
+.register { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.register-link { display: inline-block; text-decoration: none; border-radius: 8px; padding: 8px 14px; }
+
+.task-form { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.task-form fieldset { border: none; margin: 0; padding: 0; min-width: 0; display: grid; gap: 8px; }
 .task-form input:not([type='checkbox']), .task-form select, .task-form textarea {
-  width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0;
+  width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); min-width: 0; box-sizing: border-box;
 }
+.f-range { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px; align-items: center; }
+.f-label { font-size: 0.85rem; color: var(--sub); }
 .f-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .f-row label { display: grid; gap: 2px; font-size: 0.85rem; color: var(--sub); }
-.f-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.f-actions { display: flex; align-items: center; gap: 8px; }
+.f-actions .spacer { flex: 1; }
 .f-error { color: var(--danger); margin: 0; font-size: 0.9rem; }
+.task-form fieldset:disabled { opacity: 0.6; }
 
-.tabs { display: flex; gap: 6px; margin: 16px 0 8px; flex-wrap: wrap; }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.checks label { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.checks label.checked { background: var(--bg); }
+.checks input { width: 18px; height: 18px; }
+.check-done { margin-left: auto; font-size: 0.8rem; font-weight: 600; color: var(--main); }
+
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .tab { border-radius: 999px; }
 .tab.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+.assignee-filter { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); max-width: 100%; }
 
 .task-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.task {
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
-  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start;
-}
-.task.editing { display: block; padding: 0; border: none; background: none; }
+.task { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.task-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: start; }
+.task.open .edit-form { margin-top: 10px; border-color: var(--line); background: var(--card); }
 .task-check { width: 22px; height: 22px; margin-top: 2px; }
 .task-body { min-width: 0; }
 .task-title { font-weight: 600; overflow-wrap: anywhere; }
 .task-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; color: var(--sub); }
 .prio-high { color: var(--danger); font-weight: 600; }
-.task-memo { margin-top: 4px; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--sub); }
-.task-actions { display: flex; gap: 6px; }
+.checks-progress.all { color: var(--main); font-weight: 600; }
 .task.due-overdue { background: var(--overdue-bg); border-color: var(--danger); }
 .task.due-overdue .due { color: var(--danger); font-weight: 600; }
 .task.due-today { background: var(--today-bg); }
@@ -78,13 +93,8 @@ button { cursor: pointer; border-radius: 8px; padding: 6px 12px; border: 1px sol
 .task.done .task-title { text-decoration: line-through; color: var(--sub); }
 .empty { color: var(--sub); text-align: center; padding: 24px 0; }
 
-.backup { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 16px; }
-.backup-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.backup-msg.ok { color: var(--sub); }
-.backup-msg.error { color: var(--danger); }
-.backup-note { font-size: 0.8rem; color: var(--sub); }
-
 @media (max-width: 520px) {
-  .task { grid-template-columns: auto 1fr; }
-  .task-actions { grid-column: 2; }
+  .f-range { grid-template-columns: 1fr auto 1fr; }
+  .f-range .f-label { grid-column: 1 / -1; }
+  .checks { grid-template-columns: 1fr; }
 }
